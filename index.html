@@ -98,6 +98,8 @@ body{background:#eef1f7;font-family:'Plus Jakarta Sans',system-ui,sans-serif;mar
 .btn-dosen:hover,.btn-lihat:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(11,46,107,.35);color:#fff;}
 .btn-bap{display:inline-flex;align-items:center;gap:.35rem;background:linear-gradient(135deg,#1a7a4a,#28a069);color:#fff;border:none;padding:.42rem .9rem;border-radius:7px;font-size:.82rem;font-weight:600;text-decoration:none;box-shadow:0 2px 8px rgba(26,122,74,.3);cursor:pointer;}
 .btn-revisi-cta{display:inline-flex;align-items:center;gap:.35rem;background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;border:none;padding:.42rem .9rem;border-radius:20px;font-size:.82rem;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(220,38,38,.35);animation:pulseBtn 1.5s infinite;}
+.btn-catatan-revisi{display:inline-flex;align-items:center;gap:.3rem;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;padding:.28rem .65rem;border-radius:7px;font-size:.72rem;font-weight:700;cursor:pointer;}
+.btn-catatan-revisi:hover{background:#ffedd5;}
 @keyframes pulseBtn{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.35);}50%{box-shadow:0 4px 16px rgba(220,38,38,.6);transform:translateY(-1px);}}
 .btn-revisi-done{background:#94a3b8;color:#fff;border:none;padding:.42rem .9rem;border-radius:20px;font-size:.82rem;font-weight:700;cursor:not-allowed;}
 .jadwal-none{color:#aaa;font-style:italic;font-size:.82rem;}
@@ -137,6 +139,13 @@ body{background:#eef1f7;font-family:'Plus Jakarta Sans',system-ui,sans-serif;mar
 .bk-ic.no{background:#f8d7da;color:#842029;}
 .bk-ic.skip{background:#f1f5f9;color:#94a3b8;}
 .bk-name{flex:1;min-width:0;font-size:.86rem;font-weight:600;color:#374259;}
+
+
+.rv-st{margin-top:.5rem;font-size:.8rem;font-weight:600;display:flex;align-items:center;gap:.4rem;padding:.35rem .6rem;border-radius:6px;}
+.rv-st.rv-wait{background:#f1f3f6;color:#6c757d;}
+.rv-st.rv-up{background:#e7f0ff;color:#0b2e6b;}
+.rv-st.rv-ok{background:#d1e7dd;color:#0f5132;}
+.rv-st.rv-err{background:#f8d7da;color:#842029;}
 </style>
 </head>
 <body>
@@ -273,7 +282,7 @@ body{background:#eef1f7;font-family:'Plus Jakarta Sans',system-ui,sans-serif;mar
     <div class="modal-content" style="border-radius:14px;">
       <div class="modal-header" style="background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;border-radius:14px 14px 0 0;">
         <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square"></i> Revisi Berkas</h6>
-        <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <button type="button" class="btn-close btn-close-white" data-revisi-close aria-label="Tutup"></button>
       </div>
       <div class="modal-body" style="max-height:72vh;overflow-y:auto;">
         <div id="rvCatatanBox" class="catatan-box mb-3" style="display:none;"></div>
@@ -283,7 +292,7 @@ body{background:#eef1f7;font-family:'Plus Jakarta Sans',system-ui,sans-serif;mar
       </div>
       <div class="modal-footer">
         <span class="small text-muted me-auto" id="rvProgress"></span>
-        <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-revisi-close>Batal</button>
         <button class="btn btn-danger btn-sm" id="rvSubmitBtn" onclick="submitRevisi()" disabled><i class="bi bi-send"></i> Kirim Revisi</button>
       </div>
     </div>
@@ -305,7 +314,6 @@ const FILE_LABELS = [
   { key:'khs',                  label:'Kartu Hasil Studi (KHS)' },
   { key:'sertifikat_1',         label:'Sertifikat Kuliah Umum' },
   { key:'sertifikat_2',         label:'Sertifikat Kunjungan Luar Negeri' },
-  { key:'persetujuan',          label:'Lembar Persetujuan Ujian Seminar Hasil' },
   { key:'monitoring_bimbingan', label:'Kartu Monitoring Bimbingan Tesis' },
   { key:'toefl',                label:'Sertifikat TOEFL' },
   { key:'turnitin',             label:'Turnitin' },
@@ -328,7 +336,6 @@ const FILE_LIST_REVISI = [
   { key:'khs',                  label:'Kartu Hasil Studi (KHS)',        ext:['pdf'], maxMB:2 },
   { key:'sertifikat_1',         label:'Sertifikat Kuliah Umum',         ext:['pdf'], maxMB:2 },
   { key:'sertifikat_2',         label:'Sertifikat Kunjungan Luar Negeri', ext:['pdf'], maxMB:2 },
-  { key:'persetujuan',          label:'Lembar Persetujuan Ujian Seminar Hasil', ext:['pdf'], maxMB:2 },
   { key:'monitoring_bimbingan', label:'Kartu Monitoring Bimbingan',     ext:['pdf'], maxMB:2 },
   { key:'toefl',                label:'Sertifikat TOEFL',               ext:['pdf'], maxMB:2 },
   { key:'turnitin',             label:'Turnitin',                       ext:['pdf'], maxMB:15 },
@@ -343,7 +350,19 @@ const FILE_LIST_REVISI = [
 ];
 
 function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-async function post(d){ const r = await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify(d)}); return r.json(); }
+async function post(d, timeoutMs = 180000){
+  const ctrl  = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(SCRIPT_URL, { method:'POST', body: JSON.stringify(d), signal: ctrl.signal });
+    return await r.json();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Waktu habis. Koneksi lambat atau file terlalu besar.');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function togglePassword(){
   const i=document.getElementById('loginPassword'), ic=document.getElementById('passwordIcon');
@@ -428,7 +447,11 @@ function render(){
   else if(t.includes('Ujian Selesai')) cls='sb-selesai';
   else if(t.includes('Tidak Memenuhi')||t.includes('Tidak Valid')) cls='sb-kurang';
 
-  const statusCell = `<span class="status-badge ${cls}">${esc(label)}</span>`;
+  const isBerkasTidakValid = t.includes('Berkas Tidak Valid') || t.includes('Tidak Memenuhi Syarat');
+  const catatanBtn = isBerkasTidakValid
+    ? `<button type="button" class="btn-catatan-revisi" onclick="showCatatanRevisi()"><i class="bi bi-chat-left-text"></i> Lihat Catatan Revisi</button>`
+    : '';
+  const statusCell = `<div style="display:flex;flex-direction:column;align-items:center;gap:.4rem;"><span class="status-badge ${cls}">${esc(label)}</span>${catatanBtn}</div>`;
 
   const jadwalCell = record.jadwal
     ? `<button class="btn-lihat" onclick="showJadwalModal()"><i class="bi bi-calendar2-event"></i> Lihat Jadwal</button>`
@@ -624,6 +647,17 @@ function toBapUrl(url){
   return `https://drive.google.com/file/d/${fid}/view?usp=sharing`;
 }
 
+// Tampilkan catatan saja tanpa membuka form unggah revisi.
+function showCatatanRevisi(){
+  const catatan=record && record.catatanKurang;
+  if(!catatan){
+    Swal.fire({icon:'info',title:'Catatan Revisi',text:'Catatan revisi belum tersedia. Silakan muat ulang halaman atau hubungi admin.',confirmButtonColor:'#0b2e6b'});
+    return;
+  }
+  const revisiKe=catatan.revisiKe ? `Revisi ke-${catatan.revisiKe}` : 'Catatan Revisi';
+  Swal.fire({icon:'warning',title:revisiKe,text:String(catatan.catatan||'Catatan tidak diisi.'),confirmButtonText:'Tutup',confirmButtonColor:'#0b2e6b'});
+}
+
 // ── REVISI ──
 function openRevisi(){
   rvFiles={};
@@ -634,10 +668,12 @@ function openRevisi(){
     <label style="display:flex;align-items:center;gap:.5rem;padding:.45rem .7rem;border:1.5px solid var(--border);border-radius:8px;font-size:.8rem;cursor:pointer;">
       <input type="checkbox" value="${f.key}" onchange="onRvCheck()" style="accent-color:var(--navy);"> ${esc(f.label)}
     </label>`).join('');
-  document.getElementById('rvSlots').innerHTML='';
-  document.getElementById('rvSubmitBtn').disabled=true;
-  document.getElementById('rvProgress').textContent='';
-  new bootstrap.Modal(document.getElementById('modalRevisi')).show();
+ document.getElementById('rvSlots').innerHTML='';
+const btnRv=document.getElementById('rvSubmitBtn');
+btnRv.disabled=true;
+btnRv.innerHTML='<i class="bi bi-send"></i> Kirim Revisi';
+document.getElementById('rvProgress').textContent='';
+showRevisiModal();
 }
 function onRvCheck(){
   const checked=[...document.querySelectorAll('#rvCheckList input:checked')].map(i=>i.value);
@@ -673,28 +709,151 @@ function updateRvBtn(){
 function fileToBase64(file){
   return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=()=>rej(new Error('Gagal baca file')); r.readAsDataURL(file); });
 }
-async function submitRevisi(){
-  const checked=[...document.querySelectorAll('#rvCheckList input:checked')].map(i=>i.value);
-  if(!checked.length) return;
-  const conf=await Swal.fire({title:'Kirim Revisi?',html:`<p>Anda akan mengupload <b>${checked.length} berkas</b> revisi.</p><p style="font-size:.82rem;color:#6c757d;">File lama akan tertimpa.</p>`,icon:'question',showCancelButton:true,confirmButtonText:'Ya, Kirim',cancelButtonText:'Periksa Ulang',confirmButtonColor:'#dc2626'});
-  if(!conf.isConfirmed) return;
-  const btn=document.getElementById('rvSubmitBtn');
-  btn.disabled=true; btn.innerHTML='<span class="spinner-border spinner-border-sm"></span> Mengupload...';
-  let ok=0, errs=[];
-  for(const key of checked){
-    const f=FILE_LIST_REVISI.find(x=>x.key===key), file=rvFiles[key];
-    document.getElementById('rvProgress').textContent=`Mengupload ${f.label}… (${ok+1}/${checked.length})`;
-    try{
-      const b64=await fileToBase64(file);
-      const r=await post({action:'uploadFile',nim:CURRENT_NIM,fileType:key,fileName:file.name,fileData:b64,fileLabel:f.label,isRevisi:true});
-      if(r.status!=='success') throw new Error(r.message||'Gagal');
-      ok++;
-    }catch(e){ errs.push(f.label+': '+e.message); }
+
+let rvUploading = false;
+ 
+// Modal tidak bisa ditutup selama proses upload berjalan
+function showRevisiModal(){
+  const modalEl=document.getElementById('modalRevisi');
+  modalEl.classList.add('show'); modalEl.style.display='block';
+  modalEl.removeAttribute('aria-hidden'); modalEl.setAttribute('aria-modal','true'); modalEl.setAttribute('role','dialog');
+  document.body.classList.add('modal-open');
+  if(!document.getElementById('modalRevisiFallbackBackdrop')){
+    const backdrop=document.createElement('div'); backdrop.id='modalRevisiFallbackBackdrop'; backdrop.className='modal-backdrop fade show';
+    backdrop.addEventListener('click',closeRevisiModal); document.body.appendChild(backdrop);
   }
-  bootstrap.Modal.getInstance(document.getElementById('modalRevisi')).hide();
-  if(!errs.length) await Swal.fire({icon:'success',title:'Revisi Terkirim',html:`<p><b>${ok} berkas</b> berhasil diupload.</p><p style="font-size:.82rem;color:#6c757d;">Menunggu verifikasi admin.</p>`,confirmButtonColor:'#1a7a4a'});
-  else await Swal.fire({icon:'warning',title:'Sebagian Gagal',html:`<p>${ok} berhasil, ${errs.length} gagal:</p><ul style="text-align:left;color:#dc2626;font-size:.82rem;">${errs.map(e=>'<li>'+esc(e)+'</li>').join('')}</ul>`});
-  loadRecord();
+}
+function closeRevisiModal(){
+  if(rvUploading) return;
+  const modalEl=document.getElementById('modalRevisi');
+  modalEl.classList.remove('show'); modalEl.style.display='none';
+  modalEl.setAttribute('aria-hidden','true'); modalEl.removeAttribute('aria-modal');
+  const backdrop=document.getElementById('modalRevisiFallbackBackdrop'); if(backdrop) backdrop.remove();
+  if(!document.querySelector('.modal.show')) document.body.classList.remove('modal-open');
+}
+document.querySelectorAll('#modalRevisi [data-revisi-close]').forEach(btn=>btn.addEventListener('click',closeRevisiModal));
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && document.getElementById('modalRevisi').classList.contains('show')) closeRevisiModal();
+});
+  
+function setRvSlotStatus(key, state, msg){
+  const slot = document.getElementById('slot-' + key);
+  if (!slot) return;
+  let st = slot.querySelector('.rv-st');
+  if (!st) { st = document.createElement('div'); slot.appendChild(st); }
+ 
+  const map = {
+    wait:   { cls:'rv-wait', icon:'<i class="bi bi-hourglass-split"></i>', text:'Menunggu giliran' },
+    upload: { cls:'rv-up',   icon:'<span class="spinner-border spinner-border-sm"></span>', text:'Sedang mengupload...' },
+    ok:     { cls:'rv-ok',   icon:'<i class="bi bi-check-circle-fill"></i>', text:'Berhasil terkirim' },
+    err:    { cls:'rv-err',  icon:'<i class="bi bi-x-circle-fill"></i>', text:'Gagal' }
+  };
+  const s = map[state];
+  st.className = 'rv-st ' + s.cls;
+  st.innerHTML = s.icon + ' ' + esc(msg || s.text);
+ 
+  // Input dikunci saat menunggu/upload/berhasil, dibuka lagi jika gagal (agar bisa ganti file)
+  slot.querySelectorAll('input').forEach(el => { el.disabled = (state !== 'err'); });
+}
+ 
+function setRvLocked(locked){
+  rvUploading = locked;
+  document.querySelectorAll('#rvCheckList input').forEach(i => i.disabled = locked);
+  document.querySelector('#modalRevisi .modal-footer .btn-secondary').disabled = locked;
+  document.querySelector('#modalRevisi .btn-close').disabled = locked;
+}
+ 
+async function kirimSatuFile(key){
+  const f      = FILE_LIST_REVISI.find(x => x.key === key);
+  const file   = rvFiles[key];
+  const base64 = await fileToBase64(file);
+  const r = await post({
+    action:'uploadFile', nim:CURRENT_NIM, fileType:key,
+    fileName:file.name, fileData:base64, fileLabel:f.label, isRevisi:true
+  });
+  if (r.status !== 'success') throw new Error(r.message || 'Gagal');
+}
+ 
+async function submitRevisi(){
+  if (rvUploading) return;
+  const keys = [...document.querySelectorAll('#rvCheckList input:checked')].map(i => i.value);
+  if (!keys.length) return;
+ 
+  const conf = await Swal.fire({
+    title:'Kirim Revisi?',
+    html:`<p>Anda akan mengupload <b>${keys.length} berkas</b> revisi secara bergantian.</p><p style="font-size:.82rem;color:#6c757d;">File lama akan tertimpa.</p>`,
+    icon:'question', showCancelButton:true,
+    confirmButtonText:'Ya, Kirim', cancelButtonText:'Periksa Ulang', confirmButtonColor:'#dc2626'
+  });
+  if (!conf.isConfirmed) return;
+ 
+  // File terkecil dikirim lebih dulu agar progres cepat terlihat
+  keys.sort((a, b) => rvFiles[a].size - rvFiles[b].size);
+ 
+  const btn      = document.getElementById('rvSubmitBtn');
+  const progress = document.getElementById('rvProgress');
+  const total    = keys.length;
+  const berhasil = [];
+  const gagal    = [];
+ 
+  setRvLocked(true);
+  btn.disabled = true;
+  keys.forEach(k => setRvSlotStatus(k, 'wait'));
+ 
+  // ── Kirim SATU PER SATU ──
+  for (let i = 0; i < total; i++) {
+    const key   = keys[i];
+    const label = FILE_LIST_REVISI.find(x => x.key === key).label;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Mengirim ${i + 1}/${total}`;
+    progress.textContent = `${berhasil.length}/${total} selesai · sedang: ${label}`;
+    setRvSlotStatus(key, 'upload');
+    const slot = document.getElementById('slot-' + key);
+    if (slot) slot.scrollIntoView({ block:'nearest', behavior:'smooth' });
+ 
+    try {
+      await kirimSatuFile(key);
+      berhasil.push(key);
+      setRvSlotStatus(key, 'ok');
+    } catch (e) {
+      gagal.push({ key, label, msg: e.message });
+      setRvSlotStatus(key, 'err', 'Gagal: ' + e.message);
+    }
+  }
+ 
+  setRvLocked(false);
+  progress.textContent = `${berhasil.length}/${total} berhasil`;
+ 
+  // ── Semua berhasil ──
+  if (!gagal.length) {
+    btn.innerHTML = '<i class="bi bi-send"></i> Kirim Revisi';
+    closeRevisiModal();
+    const reload = loadRecord();
+    await Swal.fire({
+      icon:'success', title:'Revisi Terkirim',
+      html:`<p><b>${total} berkas</b> berhasil diupload.</p><p style="font-size:.82rem;color:#6c757d;">Menunggu verifikasi admin.</p>`,
+      confirmButtonColor:'#1a7a4a'
+    });
+    await reload;
+    return;
+  }
+ 
+  // ── Ada yang gagal: modal tetap terbuka, hanya file gagal yang tersisa ──
+  berhasil.forEach(k => {
+    const cb = document.querySelector(`#rvCheckList input[value="${k}"]`);
+    if (cb) cb.checked = false;
+  });
+  onRvCheck();                       // hapus slot yang sudah berhasil
+  gagal.forEach(g => setRvSlotStatus(g.key, 'err', 'Gagal: ' + g.msg));
+  btn.innerHTML = '<i class="bi bi-arrow-repeat"></i> Kirim Ulang yang Gagal';
+  updateRvBtn();
+ 
+  Swal.fire({
+    icon:'warning',
+    title:`${gagal.length} berkas gagal`,
+    html: `${berhasil.length} berkas berhasil. Berkas berikut belum terkirim:<br><br>` +
+          gagal.map(g => `<div><b>${esc(g.label)}</b>: ${esc(g.msg)}</div>`).join('') +
+          `<br>Klik <b>Kirim Ulang yang Gagal</b> untuk mencoba lagi.`
+  });
 }
 
 // Restore sesi per-tab
